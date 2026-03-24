@@ -8,19 +8,18 @@
 # default number of pkgs and downloads to keep if not overridden
 keep_pkgs=2
 keep_downloads=2
+dry_run=0
 
-# Recipe Repos directory
-RECIPE_CACHE_DIR="${HOME}/Library/AutoPkg/Cache"
+# Recipe Repos directory — can be set via RECIPE_CACHE_DIR env var
+RECIPE_CACHE_DIR="${RECIPE_CACHE_DIR:-${HOME}/Library/AutoPkg/Cache}"
 
 # functions
 usage() {
-    echo "   Usage: ./autopkg-cache-clean.sh [--downloads X] [--pkgs Y] [--RECIPE_CACHE_DIR /path/to/Cache]"
+    echo "   Usage: ./autopkg-cache-clean.sh [--downloads X] [--pkgs Y] [--RECIPE_CACHE_DIR /path/to/Cache] [--dry-run]"
     echo "   Default number of packages and files in downloads folder is 2"
     echo "   Minimum number of packages and files in downloads folder that can be specified is 1"
+    echo "   Cache location can also be set via the RECIPE_CACHE_DIR environment variable"
 }
-
-echo
-echo " # AutoPkg Cache Cleaner by Graham Pugh"
 
 # grab inputs
 while test $# -gt 0; do
@@ -46,6 +45,9 @@ while test $# -gt 0; do
             shift
             RECIPE_CACHE_DIR="$1"
             ;;
+        --dry-run)
+            dry_run=1
+            ;;
         -h|--help|-*)
             usage
             exit
@@ -53,6 +55,12 @@ while test $# -gt 0; do
     esac
     shift
 done
+
+echo
+echo " # AutoPkg Cache Cleaner by Graham Pugh"
+if [[ $dry_run -eq 1 ]]; then
+    echo " # DRY RUN - no files will be deleted"
+fi
 
 temp_file=/tmp/autopkg-cache-clean-tmp.txt
 
@@ -75,11 +83,15 @@ while IFS= read -r folder; do
         echo
         echo "Folder: $base"
         find "$folder" -name "*.pkg*" -maxdepth 1 -exec ls -dt {} + | tail -n $tail_value | while read -r old_pkg; do
-            echo "Deleting $old_pkg"
-            if [[ -d "$old_pkg" ]]; then
-                rm -rf "$old_pkg"
+            if [[ $dry_run -eq 1 ]]; then
+                echo "[DRY RUN] Would delete $old_pkg"
             else
-                rm "$old_pkg"
+                echo "Deleting $old_pkg"
+                if [[ -d "$old_pkg" ]]; then
+                    rm -rf "$old_pkg"
+                else
+                    rm "$old_pkg"
+                fi
             fi
         done
     fi
@@ -87,7 +99,13 @@ while IFS= read -r folder; do
     # find and remove old downloads
     downloads=("$folder"/downloads/*)
     # remove any temp files
-    find "$folder/downloads" -name "tmp*" -type f -maxdepth 1 -exec rm {} + 2>/dev/null
+    if [[ $dry_run -eq 1 ]]; then
+        find "$folder/downloads" -name "tmp*" -type f -maxdepth 1 2>/dev/null | while read -r tmp_file; do
+            echo "[DRY RUN] Would delete $tmp_file"
+        done
+    else
+        find "$folder/downloads" -name "tmp*" -type f -maxdepth 1 -exec rm {} + 2>/dev/null
+    fi
     # now look for actual downloaded files
     downloads_count=${#downloads[@]}
     tail_value=$(( downloads_count - keep_downloads ))
@@ -96,11 +114,15 @@ while IFS= read -r folder; do
         echo
         echo "Folder: $base/downloads"
         find "$folder/downloads" -name "*.*" -maxdepth 1 -exec ls -dt {} + 2>/dev/null | tail -n $tail_value | while read -r old_file; do
-            echo "Deleting $old_file"
-            if [[ -d "$old_file" ]]; then
-                rm -rf "$old_file"
+            if [[ $dry_run -eq 1 ]]; then
+                echo "[DRY RUN] Would delete $old_file"
             else
-                rm "$old_file"
+                echo "Deleting $old_file"
+                if [[ -d "$old_file" ]]; then
+                    rm -rf "$old_file"
+                else
+                    rm "$old_file"
+                fi
             fi
         done
     fi
@@ -110,6 +132,11 @@ rm "$temp_file"
 
 echo
 echo "   Total $count folders parsed"
-echo "   Total $pkgs_deleted pkgs deleted"
-echo "   Total $downloads_deleted downloads deleted"
+if [[ $dry_run -eq 1 ]]; then
+    echo "   Total $pkgs_deleted pkgs would be deleted (dry run)"
+    echo "   Total $downloads_deleted downloads would be deleted (dry run)"
+else
+    echo "   Total $pkgs_deleted pkgs deleted"
+    echo "   Total $downloads_deleted downloads deleted"
+fi
 echo
